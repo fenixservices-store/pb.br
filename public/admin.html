@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Admin | Fênix</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div class="form-card admin-card">
+      <div class="admin-header">
+        <div>
+          <h1 class="form-title">Painel do administrador</h1>
+          <p>Acompanhe os pedidos, confirme os valores e registre os rendimentos.</p>
+        </div>
+        <div class="tabs" role="tablist">
+          <button class="tab-btn active" id="tab-orders" onclick="showView('orders')">Pedidos</button>
+          <button class="tab-btn" id="tab-earnings" onclick="showView('earnings')">Rendimentos</button>
+        </div>
+      </div>
+
+      <div id="orders-view"></div>
+      <div id="earnings-view" hidden></div>
+    </div>
+
+    <script>
+      const ordersStorageKey = 'fenixOrders';
+      let currentView = 'orders';
+
+      function getStoredOrders() {
+        try {
+          const stored = localStorage.getItem(ordersStorageKey);
+          return stored ? JSON.parse(stored) : [];
+        } catch (error) {
+          console.warn('Não foi possível ler os pedidos salvos.', error);
+          return [];
+        }
+      }
+
+      function saveOrders(orders) {
+        localStorage.setItem(ordersStorageKey, JSON.stringify(orders));
+      }
+
+      function formatCurrency(value) {
+        const number = Number(value || 0);
+        return number.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+      }
+
+      function showView(view) {
+        currentView = view;
+        document.getElementById('orders-view').hidden = view !== 'orders';
+        document.getElementById('earnings-view').hidden = view !== 'earnings';
+        document.querySelectorAll('.tab-btn').forEach((button) => {
+          button.classList.toggle('active', button.id === `tab-${view}`);
+        });
+
+        if (view === 'orders') {
+          loadOrders();
+        } else {
+          loadEarnings();
+        }
+      }
+
+      function loadOrders() {
+        const orders = getStoredOrders();
+        const container = document.getElementById('orders-view');
+
+        if (!orders.length) {
+          container.innerHTML = '<p>Nenhum pedido registrado ainda.</p>';
+          return;
+        }
+
+        container.innerHTML = orders.map((order, index) => `
+          <div class="order-card">
+            <h3>${order.service}</h3>
+            <p><strong>WhatsApp:</strong> ${order.whatsapp || 'Não informado'}</p>
+            <p class="order-meta">Status: ${order.status || 'pendente'} • ${order.createdAt || '—'}</p>
+            <label for="amount-${index}">Valor</label>
+            <input id="amount-${index}" type="number" step="0.01" value="${order.amount || ''}" />
+            <button class="form-btn" style="margin-top: 10px;" onclick="confirmOrder(${index})">${order.status === 'confirmado' ? 'Atualizar confirmação' : 'Enviar confirmação'}</button>
+          </div>
+        `).join('');
+      }
+
+      function loadEarnings() {
+        const orders = getStoredOrders();
+        const container = document.getElementById('earnings-view');
+        const pendingSales = orders.filter((order) => order.status === 'confirmado' && order.saleStatus !== 'vendido' && order.saleStatus !== 'nao-vendida');
+        const soldOrders = orders.filter((order) => order.saleStatus === 'vendido');
+        const total = soldOrders.reduce((sum, order) => sum + Number(order.amount || 0), 0);
+
+        container.innerHTML = `
+          <div class="earnings-summary">
+            <div class="summary-card">
+              <h3>Rendimentos registrados</h3>
+              <p class="amount">${formatCurrency(total)}</p>
+            </div>
+            <div class="summary-card">
+              <h3>Vendas pendentes</h3>
+              <p class="amount">${pendingSales.length}</p>
+            </div>
+          </div>
+
+          ${pendingSales.length ? pendingSales.map((order, index) => `
+            <div class="order-card">
+              <h3>${order.service}</h3>
+              <p><strong>Valor:</strong> ${formatCurrency(order.amount || 0)}</p>
+              <p><strong>Número do cliente:</strong> ${order.whatsapp || 'Não informado'}</p>
+              <p class="order-meta">Confirmado em: ${order.confirmedAt || '—'}</p>
+              <div class="sale-actions">
+                <button class="form-btn" onclick="markSale(${orders.indexOf(order)}, true)">Sim, venda feita</button>
+                <button class="secondary-btn" onclick="markSale(${orders.indexOf(order)}, false)">Não</button>
+              </div>
+            </div>
+          `).join('') : '<p>Nenhuma venda pendente para avaliar.</p>'}
+        `;
+      }
+
+      function confirmOrder(index) {
+        const orders = getStoredOrders();
+        const order = orders[index];
+        const amountInput = document.getElementById(`amount-${index}`);
+        const amount = amountInput.value;
+
+        if (!order) {
+          alert('Pedido não encontrado.');
+          return;
+        }
+
+        order.amount = amount;
+        order.status = 'confirmado';
+        order.confirmedAt = new Date().toLocaleString('pt-BR');
+        order.saleStatus = 'pendente';
+        saveOrders(orders);
+
+        const whatsapp = (order.whatsapp || '').replace(/\D/g, '');
+        const waLink = whatsapp
+          ? `https://wa.me/${whatsapp}?text=Olá!%20Seu%20pedido%20foi%20confirmado%20no%20valor%20de%20R$%20${amount || '0'}.`
+          : 'https://wa.me/?text=Olá!%20Seu%20pedido%20foi%20confirmado.';
+
+        alert('Mensagem de confirmação preparada.');
+        window.open(waLink, '_blank');
+        if (currentView === 'orders') {
+          loadOrders();
+        } else {
+          loadEarnings();
+        }
+      }
+
+      function markSale(index, sold) {
+        const orders = getStoredOrders();
+        const order = orders[index];
+
+        if (!order) {
+          alert('Pedido não encontrado.');
+          return;
+        }
+
+        if (sold) {
+          order.saleStatus = 'vendido';
+          order.soldAt = new Date().toLocaleString('pt-BR');
+        } else {
+          order.saleStatus = 'nao-vendida';
+        }
+
+        saveOrders(orders);
+        loadEarnings();
+      }
+
+      showView('orders');
+    </script>
+  </body>
+</html>
